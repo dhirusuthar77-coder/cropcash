@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,12 +10,18 @@ import { z } from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Mic, Wheat, CreditCard } from "lucide-react";
+import { Wheat, CreditCard } from "lucide-react";
+
+const MSP_PRICES: { [key: string]: number } = {
+  wheat: 2275,
+  rice: 2183,
+  barley: 1735,
+  corn: 1870,
+};
 
 const sellCropSchema = z.object({
   cropType: z.string().min(1, "Please select a crop type"),
   quantity: z.string().min(1, "Please enter quantity").refine(val => !isNaN(Number(val)) && Number(val) > 0, "Quantity must be a positive number"),
-  expectedPrice: z.string().min(1, "Please enter expected price").refine(val => !isNaN(Number(val)) && Number(val) > 0, "Price must be a positive number"),
   location: z.string().min(1, "Please enter location"),
 });
 
@@ -29,6 +35,7 @@ interface SellCropModalProps {
 
 export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropModalProps) {
   const [estimatedPayment, setEstimatedPayment] = useState(0);
+  const [selectedCropType, setSelectedCropType] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -41,21 +48,24 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
     reset,
   } = useForm<SellCropForm>({
     resolver: zodResolver(sellCropSchema),
+    defaultValues: { cropType: "", quantity: "", location: "" },
   });
 
   const watchedQuantity = watch("quantity");
-  const watchedCropType = watch("cropType");
 
-  // Calculate estimated payment based on quantity and crop type
-  React.useEffect(() => {
-    if (watchedQuantity && watchedCropType) {
+  useEffect(() => {
+    if (watchedQuantity && selectedCropType) {
       const quantity = parseFloat(watchedQuantity);
-      const ratePerQuintal = watchedCropType === "wheat" ? 950 : 
-                            watchedCropType === "rice" ? 1200 :
-                            watchedCropType === "barley" ? 800 : 900;
-      setEstimatedPayment(quantity * ratePerQuintal);
+      const rate = MSP_PRICES[selectedCropType] || 0;
+      if (!isNaN(quantity) && quantity > 0) {
+        setEstimatedPayment(quantity * rate);
+      } else {
+        setEstimatedPayment(0);
+      }
+    } else {
+      setEstimatedPayment(0);
     }
-  }, [watchedQuantity, watchedCropType]);
+  }, [watchedQuantity, selectedCropType]);
 
   const createCropMutation = useMutation({
     mutationFn: async (cropData: any) => {
@@ -63,7 +73,6 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
       return response.json();
     },
     onSuccess: async (crop) => {
-      // Create transaction for instant payment
       const transactionData = {
         cropId: crop.id,
         farmerId: crop.farmerId,
@@ -81,13 +90,10 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
       onSuccess(transaction);
       onClose();
       reset();
-      
-      toast({
-        title: "Crop Submitted Successfully!",
-        description: `Your ${crop.cropType} crop has been submitted and payment is being processed.`,
-      });
+      setSelectedCropType("");
+      setEstimatedPayment(0);
     },
-    onError: (error) => {
+    onError: () => {
       toast({
         title: "Error",
         description: "Failed to submit crop. Please try again.",
@@ -97,23 +103,24 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
   });
 
   const onSubmit = (data: SellCropForm) => {
+    const mspPrice = MSP_PRICES[data.cropType] || 0;
     createCropMutation.mutate({
       cropType: data.cropType,
       quantity: data.quantity,
-      expectedPrice: data.expectedPrice,
+      expectedPrice: mspPrice.toString(),
       location: data.location,
     });
   };
 
-  const handleVoiceInput = () => {
-    toast({
-      title: "Voice Input",
-      description: "Voice input feature will be available soon!",
-    });
+  const handleClose = () => {
+    reset();
+    setSelectedCropType("");
+    setEstimatedPayment(0);
+    onClose();
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent className="w-full max-w-md mx-4 rounded-t-2xl" data-testid="modal-sell-crop">
         <DialogHeader>
           <DialogTitle className="flex items-center text-xl font-bold text-gray-800">
@@ -122,18 +129,23 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
           </DialogTitle>
         </DialogHeader>
         
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <div>
             <Label className="block text-sm font-medium text-gray-700 mb-2">Crop Type</Label>
-            <Select onValueChange={(value) => setValue("cropType", value)}>
+            <Select
+              onValueChange={(value) => {
+                setValue("cropType", value);
+                setSelectedCropType(value);
+              }}
+            >
               <SelectTrigger className="w-full" data-testid="select-crop-type">
                 <SelectValue placeholder="Select Crop Type" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="wheat">Wheat</SelectItem>
-                <SelectItem value="rice">Rice</SelectItem>
-                <SelectItem value="barley">Barley</SelectItem>
-                <SelectItem value="corn">Corn</SelectItem>
+                <SelectItem value="wheat">Wheat (गेहूँ) — MSP ₹2,275/quintal</SelectItem>
+                <SelectItem value="rice">Rice (धान) — MSP ₹2,183/quintal</SelectItem>
+                <SelectItem value="barley">Barley (जौ) — MSP ₹1,735/quintal</SelectItem>
+                <SelectItem value="corn">Corn (मक्का) — MSP ₹1,870/quintal</SelectItem>
               </SelectContent>
             </Select>
             {errors.cropType && (
@@ -145,7 +157,9 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
             <Label className="block text-sm font-medium text-gray-700 mb-2">Quantity (Quintals)</Label>
             <Input
               type="number"
-              placeholder="Enter quantity"
+              step="0.01"
+              min="0.01"
+              placeholder="Enter quantity in quintals"
               {...register("quantity")}
               className="w-full"
               data-testid="input-quantity"
@@ -156,24 +170,10 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
           </div>
           
           <div>
-            <Label className="block text-sm font-medium text-gray-700 mb-2">Expected Price (₹/Quintal)</Label>
-            <Input
-              type="number"
-              placeholder="Expected price per quintal"
-              {...register("expectedPrice")}
-              className="w-full"
-              data-testid="input-expected-price"
-            />
-            {errors.expectedPrice && (
-              <p className="text-red-500 text-sm mt-1">{errors.expectedPrice.message}</p>
-            )}
-          </div>
-          
-          <div>
-            <Label className="block text-sm font-medium text-gray-700 mb-2">Location</Label>
+            <Label className="block text-sm font-medium text-gray-700 mb-2">Farm / Village Location</Label>
             <Input
               type="text"
-              placeholder="Farm/Village location"
+              placeholder="e.g. Village Rampur, District Agra, UP"
               {...register("location")}
               className="w-full"
               data-testid="input-location"
@@ -183,29 +183,14 @@ export default function SellCropModal({ isOpen, onClose, onSuccess }: SellCropMo
             )}
           </div>
           
-          {/* Voice Input Button */}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full bg-gray-100 text-gray-700 p-4 rounded-xl flex items-center justify-center hover:bg-gray-200 transition-colors"
-            onClick={handleVoiceInput}
-            data-testid="button-voice-input"
-          >
-            <Mic className="mr-2 w-4 h-4" />
-            Use Voice Input
-          </Button>
-          
-          {/* Price Estimate */}
           {estimatedPayment > 0 && (
             <div className="bg-green-50 p-4 rounded-xl border-l-4 border-primary">
-              <div className="text-sm text-gray-600 mb-1">Estimated Payment</div>
+              <div className="text-sm text-gray-600 mb-1">Estimated Payment (at MSP)</div>
               <div className="text-2xl font-bold text-primary" data-testid="text-estimated-payment">
-                ₹{estimatedPayment.toLocaleString()}
+                ₹{estimatedPayment.toLocaleString('en-IN')}
               </div>
-              <div className="text-xs text-gray-500">
-                Based on current rates: ₹{watchedCropType === "wheat" ? "950" : 
-                                       watchedCropType === "rice" ? "1200" :
-                                       watchedCropType === "barley" ? "800" : "900"}/quintal
+              <div className="text-xs text-gray-500 mt-1">
+                {watchedQuantity} quintals × ₹{MSP_PRICES[selectedCropType]?.toLocaleString('en-IN')}/quintal
               </div>
             </div>
           )}

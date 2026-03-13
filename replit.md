@@ -8,6 +8,21 @@ AgriPay is a digital platform that enables instant payments and transparent proc
 
 Preferred communication style: Simple, everyday language.
 
+## Recent Changes (Rework)
+
+- **Fixed**: `sell-crop-modal.tsx` used `React.useEffect` without importing React — now uses `useEffect` directly
+- **Fixed**: Admin "Sell to FCI" button was passing `cropType` as the inventory item ID (UUID) — now calls `/api/inventory/sell-by-type/:cropType` endpoint
+- **Fixed**: Approving a farmer verification now correctly sets `user.isVerified = true` and updates their FCI ID/state
+- **Added**: `PATCH /api/user/profile` endpoint to update FCI ID, state, and role
+- **Added**: `PATCH /api/inventory/sell-by-type/:cropType` endpoint to sell all stored inventory of a given type at MSP
+- **Added**: `updateUser` and `sellInventoryByCropType` methods to storage layer
+- **Added**: Onboarding page (`/onboarding`) for new farmers to submit FCI ID and state for verification
+- **Added**: Verification status banner on farmer dashboard — blocks selling until verified
+- **Updated**: MSP prices to current 2024-25 FCI rates (Wheat: ₹2275, Rice: ₹2183, Barley: ₹1735, Corn: ₹1870)
+- **Updated**: Header shows user name and role badge
+- **Updated**: Admin dashboard shows profit margin calculation when selling to FCI
+- **Updated**: FCI dashboard removed mock/random data, uses real data only
+
 ## System Architecture
 
 ### Frontend Architecture

@@ -8,6 +8,7 @@ import Landing from "@/pages/landing";
 import FarmerDashboard from "@/pages/farmer-dashboard";
 import AdminDashboard from "@/pages/admin-dashboard";
 import FciDashboard from "@/pages/fci-dashboard";
+import Onboarding from "@/pages/onboarding";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -24,20 +25,24 @@ function Router() {
     );
   }
 
+  const getDashboard = () => {
+    if (!user) return <Landing />;
+    if (user.role === 'admin') return <AdminDashboard />;
+    if (user.role === 'fci') return <FciDashboard />;
+    return <FarmerDashboard />;
+  };
+
   return (
     <Switch>
       {!isAuthenticated ? (
         <Route path="/" component={Landing} />
       ) : (
         <>
-          <Route path="/" component={() => {
-            if (user?.role === 'admin') return <AdminDashboard />;
-            if (user?.role === 'fci') return <FciDashboard />;
-            return <FarmerDashboard />;
-          }} />
+          <Route path="/" component={getDashboard} />
           <Route path="/farmer" component={FarmerDashboard} />
           <Route path="/admin" component={AdminDashboard} />
           <Route path="/fci" component={FciDashboard} />
+          <Route path="/onboarding" component={Onboarding} />
         </>
       )}
       <Route component={NotFound} />

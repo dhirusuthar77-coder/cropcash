@@ -22,6 +22,7 @@ export interface IStorage {
   // User operations (required for Replit Auth)
   getUser(id: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
+  updateUser(id: string, updates: Partial<User>): Promise<User>;
   
   // Crop operations
   createCrop(crop: InsertCrop): Promise<Crop>;
@@ -37,6 +38,7 @@ export interface IStorage {
   createInventory(inventory: InsertInventory): Promise<Inventory>;
   getInventory(): Promise<Inventory[]>;
   updateInventory(id: string, updates: Partial<Inventory>): Promise<void>;
+  sellInventoryByCropType(cropType: string, salePrice: string): Promise<void>;
   
   // Verification operations
   createVerification(verification: InsertVerification): Promise<Verification>;
@@ -88,6 +90,15 @@ export class DatabaseStorage implements IStorage {
           updatedAt: new Date(),
         },
       })
+      .returning();
+    return user;
+  }
+
+  async updateUser(id: string, updates: Partial<User>): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(users.id, id))
       .returning();
     return user;
   }
@@ -144,6 +155,28 @@ export class DatabaseStorage implements IStorage {
     await db.update(inventory).set({ ...updates, updatedAt: new Date() }).where(eq(inventory.id, id));
   }
 
+  async sellInventoryByCropType(cropType: string, salePrice: string): Promise<void> {
+    const msp = parseFloat(salePrice);
+    const items = await db
+      .select()
+      .from(inventory)
+      .where(and(eq(inventory.cropType, cropType), eq(inventory.status, "stored")));
+    
+    for (const item of items) {
+      const profitMargin = (msp - parseFloat(item.purchasePrice)).toString();
+      await db
+        .update(inventory)
+        .set({
+          status: "sold",
+          soldToFci: true,
+          salePrice,
+          profitMargin,
+          updatedAt: new Date(),
+        })
+        .where(eq(inventory.id, item.id));
+    }
+  }
+
   async createVerification(verification: InsertVerification): Promise<Verification> {
     const [newVerification] = await db.insert(verifications).values(verification).returning();
     return newVerification;
@@ -158,14 +191,22 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateVerificationStatus(id: string, status: string, reviewedBy: string): Promise<void> {
-    await db
+    const [verification] = await db
       .update(verifications)
       .set({
         status,
         reviewedBy,
         reviewedAt: new Date(),
       })
-      .where(eq(verifications.id, id));
+      .where(eq(verifications.id, id))
+      .returning();
+
+    if (status === "approved" && verification) {
+      await db
+        .update(users)
+        .set({ isVerified: true, fciId: verification.fciId, state: verification.state, updatedAt: new Date() })
+        .where(eq(users.id, verification.userId));
+    }
   }
 
   async getFarmerStats(farmerId: string): Promise<{

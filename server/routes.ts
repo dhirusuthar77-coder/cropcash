@@ -21,6 +21,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Update user profile
+  app.patch('/api/user/profile', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { fciId, state, role } = req.body;
+      const updates: any = {};
+      if (fciId !== undefined) updates.fciId = fciId;
+      if (state !== undefined) updates.state = state;
+      if (role !== undefined) updates.role = role;
+      const user = await storage.updateUser(userId, updates);
+      res.json(user);
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+
   // Crop management routes
   app.post('/api/crops', isAuthenticated, async (req: any, res) => {
     try {
@@ -128,6 +145,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching inventory:", error);
       res.status(500).json({ message: "Failed to fetch inventory" });
+    }
+  });
+
+  app.patch('/api/inventory/sell-by-type/:cropType', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      
+      if (!user || user.role !== 'admin') {
+        return res.status(403).json({ message: "Admin access required" });
+      }
+
+      const { cropType } = req.params;
+      const mspPrices: { [key: string]: number } = {
+        wheat: 2275,
+        rice: 2183,
+        barley: 1735,
+        corn: 1870,
+      };
+      const salePrice = (mspPrices[cropType] || 2000).toString();
+
+      await storage.sellInventoryByCropType(cropType, salePrice);
+      res.json({ message: `All stored ${cropType} inventory sold to FCI at MSP ₹${salePrice}/quintal` });
+    } catch (error) {
+      console.error("Error selling inventory by type:", error);
+      res.status(500).json({ message: "Failed to sell inventory" });
     }
   });
 

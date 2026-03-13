@@ -6,10 +6,11 @@ import SellCropModal from "@/components/sell-crop-modal";
 import PaymentConfirmationModal from "@/components/payment-confirmation-modal";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { isUnauthorizedError } from "@/lib/authUtils";
-import { Zap, Wheat, History, Receipt } from "lucide-react";
+import { Zap, Wheat, Receipt, Clock, CheckCircle, AlertCircle } from "lucide-react";
+import { useLocation } from "wouter";
 
 export default function FarmerDashboard() {
   const [showSellModal, setShowSellModal] = useState(false);
@@ -17,38 +18,30 @@ export default function FarmerDashboard() {
   const [latestTransaction, setLatestTransaction] = useState<any>(null);
   const { toast } = useToast();
   const { isAuthenticated, isLoading, user } = useAuth();
+  const [, setLocation] = useLocation();
 
-  // Redirect if not authenticated
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      toast({
-        title: "Unauthorized",
-        description: "You are logged out. Logging in again...",
-        variant: "destructive",
-      });
-      setTimeout(() => {
-        window.location.href = "/api/login";
-      }, 500);
-      return;
+      window.location.href = "/api/login";
     }
-  }, [isAuthenticated, isLoading, toast]);
+  }, [isAuthenticated, isLoading]);
+
+  useEffect(() => {
+    if (!isLoading && user && !user.fciId) {
+      setLocation("/onboarding");
+    }
+  }, [isLoading, user, setLocation]);
 
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["/api/stats/farmer"],
     retry: false,
-    enabled: !!user,
-  });
-
-  const { data: crops, isLoading: cropsLoading } = useQuery({
-    queryKey: ["/api/crops/farmer"],
-    retry: false,
-    enabled: !!user,
+    enabled: !!user && user.role === 'farmer',
   });
 
   const { data: transactions, isLoading: transactionsLoading } = useQuery({
     queryKey: ["/api/transactions/farmer"],
     retry: false,
-    enabled: !!user,
+    enabled: !!user && user.role === 'farmer',
   });
 
   if (isLoading || statsLoading) {
@@ -75,12 +68,73 @@ export default function FarmerDashboard() {
     }).format(amount);
   };
 
+  const isVerified = user?.isVerified;
+  const hasPendingVerification = user?.fciId && !isVerified;
+
+  const handleSellClick = () => {
+    if (!isVerified) {
+      toast({
+        title: "Verification Pending",
+        description: "Your account is under review. You can sell crops once verified by the admin.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setShowSellModal(true);
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
       
-      {/* Main Content */}
       <main className="p-4 pb-20">
+        {/* Verification Status Banner */}
+        {!isVerified && (
+          <Card className={`mb-4 border-l-4 ${hasPendingVerification ? 'border-yellow-400 bg-yellow-50' : 'border-red-400 bg-red-50'}`}>
+            <CardContent className="p-4">
+              <div className="flex items-center space-x-3">
+                {hasPendingVerification ? (
+                  <Clock className="w-5 h-5 text-yellow-600 flex-shrink-0" />
+                ) : (
+                  <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
+                )}
+                <div className="flex-1">
+                  <div className={`font-semibold text-sm ${hasPendingVerification ? 'text-yellow-800' : 'text-red-800'}`}>
+                    {hasPendingVerification ? "Verification Pending" : "Account Not Verified"}
+                  </div>
+                  <div className={`text-xs mt-0.5 ${hasPendingVerification ? 'text-yellow-700' : 'text-red-700'}`}>
+                    {hasPendingVerification
+                      ? "Your FCI ID is under review. You will be able to sell crops once approved."
+                      : "Please complete your farmer verification to start selling crops."}
+                  </div>
+                </div>
+                {!hasPendingVerification && (
+                  <Button
+                    size="sm"
+                    className="bg-red-600 text-white hover:bg-red-700 text-xs"
+                    onClick={() => setLocation("/onboarding")}
+                  >
+                    Verify Now
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {isVerified && (
+          <Card className="mb-4 border-l-4 border-primary bg-green-50">
+            <CardContent className="p-3">
+              <div className="flex items-center space-x-2">
+                <CheckCircle className="w-4 h-4 text-primary" />
+                <span className="text-sm text-green-800 font-medium">
+                  Verified Farmer — FCI ID: {user?.fciId} | {user?.state}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Quick Stats */}
         <div className="grid grid-cols-2 gap-4 mb-6">
           <Card className="border-l-4 border-primary">
@@ -110,32 +164,24 @@ export default function FarmerDashboard() {
             </h2>
             <div className="grid grid-cols-1 gap-3">
               <Button
-                onClick={() => setShowSellModal(true)}
-                className="bg-primary text-white p-4 rounded-xl flex items-center justify-between hover:bg-green-600 transition-colors"
+                onClick={handleSellClick}
+                className={`p-4 rounded-xl flex items-center justify-between transition-colors ${
+                  isVerified
+                    ? "bg-primary text-white hover:bg-green-600"
+                    : "bg-gray-200 text-gray-500 cursor-not-allowed"
+                }`}
                 data-testid="button-sell-crops"
               >
                 <div className="flex items-center">
-                  <Wheat className="text-2xl mr-4" />
+                  <Wheat className="text-2xl mr-4 w-6 h-6" />
                   <div className="text-left">
                     <div className="font-semibold">Sell Crops</div>
-                    <div className="text-sm opacity-90">Get instant payment</div>
+                    <div className="text-sm opacity-90">
+                      {isVerified ? "Get instant payment at MSP" : "Requires verification"}
+                    </div>
                   </div>
                 </div>
-                <span className="text-lg">→</span>
-              </Button>
-              <Button
-                variant="outline"
-                className="bg-gray-100 text-gray-700 p-4 rounded-xl flex items-center justify-between hover:bg-gray-200 transition-colors"
-                data-testid="button-sales-history"
-              >
-                <div className="flex items-center">
-                  <History className="text-2xl mr-4" />
-                  <div className="text-left">
-                    <div className="font-semibold">Sales History</div>
-                    <div className="text-sm opacity-70">View past transactions</div>
-                  </div>
-                </div>
-                <span className="text-lg">→</span>
+                <span className="text-lg">{isVerified ? "→" : "🔒"}</span>
               </Button>
             </div>
           </CardContent>
@@ -169,7 +215,10 @@ export default function FarmerDashboard() {
             ) : !transactions || transactions.length === 0 ? (
               <div className="text-center py-8 text-gray-500">
                 <Receipt className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p>No sales yet. Start by selling your crops!</p>
+                <p className="font-medium">No sales yet</p>
+                <p className="text-sm mt-1">
+                  {isVerified ? "Start by selling your crops above!" : "Complete verification to start selling."}
+                </p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -180,17 +229,21 @@ export default function FarmerDashboard() {
                         <Wheat className="text-white w-5 h-5" />
                       </div>
                       <div>
-                        <div className="font-semibold">Transaction #{transaction.transactionId.slice(-6)}</div>
+                        <div className="font-semibold">#{transaction.transactionId.slice(-8)}</div>
                         <div className="text-sm text-gray-600">
-                          {new Date(transaction.createdAt).toLocaleDateString()}
+                          {new Date(transaction.createdAt).toLocaleDateString('en-IN', {
+                            day: 'numeric', month: 'short', year: 'numeric'
+                          })}
                         </div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold text-success" data-testid={`transaction-amount-${index}`}>
+                      <div className="font-bold text-green-600" data-testid={`transaction-amount-${index}`}>
                         {formatCurrency(parseFloat(transaction.amount))}
                       </div>
-                      <div className="text-xs text-gray-500">Paid</div>
+                      <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">
+                        Paid via UPI
+                      </Badge>
                     </div>
                   </div>
                 ))}
